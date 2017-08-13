@@ -1,0 +1,453 @@
+
+
+Network Working Group                                          A. Poulet
+Internet-Draft                                        University of Kent
+Intended status: Informational                           August 11, 2017
+Expires: February 12, 2018
+
+
+                    Authentication service over TCP
+                              auth-service
+
+Abstract
+
+   This standard aims to create a secure and simple user authentication
+   process and verification of her permissions on the resources of an
+   organization.  It is similar to the LDAP in this context, but much
+   simplier.
+
+Status of This Memo
+
+   This Internet-Draft is submitted in full conformance with the
+   provisions of BCP 78 and BCP 79.
+
+   Internet-Drafts are working documents of the Internet Engineering
+   Task Force (IETF).  Note that other groups may also distribute
+   working documents as Internet-Drafts.  The list of current Internet-
+   Drafts is at http://datatracker.ietf.org/drafts/current/.
+
+   Internet-Drafts are draft documents valid for a maximum of six months
+   and may be updated, replaced, or obsoleted by other documents at any
+   time.  It is inappropriate to use Internet-Drafts as reference
+   material or to cite them other than as "work in progress."
+
+   This Internet-Draft will expire on February 12, 2018.
+
+Copyright Notice
+
+   Copyright (c) 2017 IETF Trust and the persons identified as the
+   document authors.  All rights reserved.
+
+   This document is subject to BCP 78 and the IETF Trust's Legal
+   Provisions Relating to IETF Documents
+   (http://trustee.ietf.org/license-info) in effect on the date of
+   publication of this document.  Please review these documents
+   carefully, as they describe your rights and restrictions with respect
+   to this document.  Code Components extracted from this document must
+   include Simplified BSD License text as described in Section 4.e of
+   the Trust Legal Provisions and are provided without warranty as
+   described in the Simplified BSD License.
+
+
+
+
+Poulet                  Expires February 12, 2018               [Page 1]
+
+
+Internet-Draft                     I-D                       August 2017
+
+
+1.  Introduction
+
+1.1.  Terminology
+
+   In this document, the key words "MUST", "MUST NOT", "REQUIRED",
+   "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY",
+   and "OPTIONAL" are to be interpreted as described in BCP 14, RFC 2119
+   [RFC2119].
+
+   o  client: A TCP endpoint that MUST connect to the Auth service.
+
+   o  server: A TCP endpoint that MUST receive connection from clients.
+
+   o  secure client: A client connected using SSL.
+
+   o  secure server: A server using SSL.
+
+   o  query: Messages sent to the server by the client.
+
+   o  reply: Messages returned after a query from the server to the
+      client.
+
+1.2.  Goals
+
+   In lots of projects it is required to have a authentication system,
+   in order to authorize users to do some actions, and identify them for
+   logging purposes.  This is a critical security issue because an error
+   in it cost money, trust, and privacy.  Furthermore, it is very
+   interesting for some parties to have a centralized authentication
+   system shared for several services.
+
+   The goal of the Auth service is to provide a clear, secure, and
+   simple authentication interface and authorization manager.  It is a
+   TCP server that SHOULD provide a SSL connection, on which an user
+   must be able to authenticate, and request access to a resource.
+
+   The Auth service does not intend to replace security check on the
+   services that use it.  It is an annular similar to the LDAP services,
+   but using a much simpler query language and installation.
+
+1.3.  Services
+
+   The Auth service provides two mains features: The authentication of
+   user and the permissions management of the resources, based on the
+   access of a user.
+
+
+
+
+
+
+Poulet                  Expires February 12, 2018               [Page 2]
+
+
+Internet-Draft                     I-D                       August 2017
+
+
+1.4.  Users and permissions
+
+   The users SHOULD BE identified using a couple username and password.
+   They MUST also belong to groups.  Those groups MUST have a list of
+   permissions.  A permission MUST be a couple of resource and right.
+
+2.  Protocol Overview
+
+2.1.  Syntax of the queries
+
+   Queries MUST follow the grammar defined bellow:
+
+SEP          = ":"
+WORD_FIRST   = <any alphanumeric ASCII character>
+WORD_ANY     = WORD_FIRST / <ASCII US, unit separator, underscore> / "-"
+WORD         = WORD_FIRST WORD_ANY *
+ANY          = <any unicode character>
+ANY_STR      = ANY ANY *
+SPACE        = <ASCII SP, space>
+
+PARAMETERS   = ( WORD SPACE ) * ( ANY_STR ) ?
+QUERY_WORDS  = WORD SPACE ( WORD SPACE ) *
+QUERY        = QUERY_WORDS ( SEP PARAMETERS ) ?
+
+JSON         = <Json object, defined in RFC7159> / "\"" ANY_STR "\""
+SUCCESS      = "success"
+FAILURE      = "failure"
+SUCCESS_DATA = ( SPACE JSON ) ?
+FAILURE_DATA = ( SPACE ANY * ) ?
+REPLY        = ( SUCCESS SUCCESS_DATA / FAILURE FAILURE_DATA )
+
+2.1.1.  Special characters
+
+   There are some special characters that MUST have a special behaviour
+   in the server:
+
+   o  "\*": it MUST match with "any string".  It is for the query "USER
+      HAS ACCESS TO" and "USER GET PERM".  Example: if a path "/public*"
+      is defined, "USER HAS ACCESS TO : user /public/any" must matches.
+
+   o  "$": it MUST match with "any word", with the same behaviour than
+      "\*"
+
+   o  "~": it MUST be replaced with the username of the current
+      authenticated user when matching queries.  Example: "/public/~/\*"
+      for the user "root" is equal to "/public/root/\*".
+
+
+
+
+
+Poulet                  Expires February 12, 2018               [Page 3]
+
+
+Internet-Draft                     I-D                       August 2017
+
+
+   o  "\a": it SHOULD be replaced with the username of the current
+      authenticated user when writing the query.
+
+2.2.  Types of queries
+
+   There are 3 mains types of query: AUTH, USER, GROUP.  They begin with
+   the associated word.  Other queries MAY be added to extend the
+   language but they MUST NOT begin with AUTH, USER, or GROUP.
+
+2.3.  Reply data
+
+2.3.1.  Failures
+
+   If the query fails, a string that describes the problem MAY also be
+   added.  There is 3 reasons of failures:
+
+   1.  The client is not connected (no AUTH query has been successful)
+
+   2.  The query contains an error (missing : for example)
+
+   3.  The query returns a boolean "success" or "failure"
+
+2.3.2.  Success
+
+   If the query returns a success, it is sometimes followed by a Json
+   object, for the read operations (such as USER LIST, etc.).
+
+2.4.  Queries descriptions
+
+   In the replies, we only handle success data and boolean replies.
+   Failure MAY occurs in any reply for the same reasons.
+
+   There are 3 replies possible:
+
+   1.  Boolean: either "success" or "failure".  A failure MAY not be an
+       error of syntax or connection.
+
+   2.  None: "success" or "failure".  A failure MUST be an error of
+       syntax or connection.
+
+   3.  Specified: other replies MAY be a failure (like None) but the
+       "success" reply is followed by more data.
+
+2.4.1.  AUTH
+
+   Query: "AUTH"
+
+   Parameters: "<username> <password>"
+
+
+
+Poulet                  Expires February 12, 2018               [Page 4]
+
+
+Internet-Draft                     I-D                       August 2017
+
+
+   Replies: Boolean
+
+   Example: "AUTH : root toor"
+
+2.4.2.  USER HAS ACCESS TO
+
+   Query: USER HAS ACCESS TO
+
+   Parameters: "<username> <perm> <resource>"
+
+   Replies: Boolean
+
+   Example: "USER HAS ACCESS TO : root write https://url/some/path"
+
+2.4.3.  GROUP ADD
+
+   Query: "GROUP ADD"
+
+   Parameters: "<group> <perm> <resource>"
+
+   Replies: None
+
+   Example: "GROUP ADD : guest read /public*"
+
+2.4.4.  GROUP REMOVE
+
+   Query: "GROUP REMOVE"
+
+   Parameters: "<group>"
+
+   Replies: None
+
+   Example: "GROUP REMOVE : guest"
+
+2.4.5.  GROUP LIST
+
+   Query: "GROUP LIST"
+
+   Replies: an array of groups, quoted "success ["root", "admin"]"
+
+   Example: `GROUP LIST
+
+2.4.6.  GROUP LIST PERMS
+
+   Query: "GROUP LIST PERMS"
+
+   Parameters: "<group>"
+
+
+
+
+Poulet                  Expires February 12, 2018               [Page 5]
+
+
+Internet-Draft                     I-D                       August 2017
+
+
+   Replies: an associated array of resources and rights "success
+   {"/private" => "write", "/public" => "read"}"
+
+   Example: "GROUP LIST PERMS : guest"
+
+2.4.7.  GROUP GET PERM
+
+   Query: GROUP GET PERM
+
+   Parameters: "<group> <resource>"
+
+   Reply: a right (permission value) quoted "success "write""
+
+   Example: "GROUP GET PERM : guest /public/some"
+
+   Example: "GROUP GET PERM : guest /private/some"
+
+2.4.8.  USER LIST
+
+   Query: USER LIST
+
+   Replies: an array of users, quoted "success ["root", "guest"]"
+
+   Example: "USER LIST"
+
+2.4.9.  USER ADD
+
+   Query: USER ADD
+
+   Parameters: "<username> <password>"
+
+   Replies: None
+
+   Example: "USER ADD : guestuser guestpassword"
+
+2.4.10.  USER REMOVE
+
+   Query: USER REMOVE
+
+   Parameters: "<username>"
+
+   Replies: None
+
+   Example: "USER REMOVE guestuser"
+
+
+
+
+
+
+
+Poulet                  Expires February 12, 2018               [Page 6]
+
+
+Internet-Draft                     I-D                       August 2017
+
+
+2.4.11.  USER ADD GROUP
+
+   Query: USER ADD GROUP
+
+   Parameters: "<username> <group>"
+
+   Replies: None
+
+   Example: "USER ADD GROUP : guestuser guest"
+
+2.4.12.  USER REMOVE GROUP
+
+   Query: USER REMOVE GROUP
+
+   Parameters: "<username> <group>"
+
+   Replies: None
+
+   Example: "USER REMOVE GROUP : guestuser guest"
+
+2.4.13.  USER LIST GROUP
+
+   Query: USER LIST GROUP
+
+   Parameters: "<username>"
+
+   Replies: an array of groups, quoted "success ["root", "admin"]"
+
+   Example: "USER LIST GROUP : guestuser"
+
+2.4.14.  USER CHANGE PASSWORD
+
+   Query: USER CHANGE PASSWORD
+
+   Parameters: "<username> <newpassword>"
+
+   Replies: None
+
+   Example: "USER CHANGE PASSWORD : guest newguestpassword"
+
+3.  Permissions
+
+   Any connected user can send queries to the server, which MUST respond
+   with "success" or "failure".  It might be a "failure" because the
+   user might not have the correct rights on the server.
+
+   When the server receive a query from a connected user, it MUST verify
+   if the user has access to this query.
+
+
+
+Poulet                  Expires February 12, 2018               [Page 7]
+
+
+Internet-Draft                     I-D                       August 2017
+
+
+   We RECOMMEND to manage the permissions by verifying that the user has
+   access to the resource equal to the query with "write".  Thus the
+   server whould execute a operation very similar to "USER AS ACCESS TO
+   : connected_user_name QUERY".
+
+4.  References
+
+4.1.  Normative References
+
+   [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
+              Requirement Levels", BCP 14, RFC 2119,
+              DOI 10.17487/RFC2119, March 1997,
+              <http://www.rfc-editor.org/info/rfc2119>.
+
+4.2.  Informative References
+
+   [RFC7159]  Bray, T., Ed., "The JavaScript Object Notation (JSON) Data
+              Interchange Format", RFC 7159, DOI 10.17487/RFC7159, March
+              2014, <http://www.rfc-editor.org/info/rfc7159>.
+
+Author's Address
+
+   Arthur Poulet
+   University of Kent
+
+   Email: agp8@kent.ac.uk
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Poulet                  Expires February 12, 2018               [Page 8]
